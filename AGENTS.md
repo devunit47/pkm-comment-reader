@@ -17,13 +17,12 @@ git clone https://github.com/devunit47/pkm-comment-reader-notes.git notes
 ## 利用者とのやり取り
 
 - 利用者への返答は日本語で書く。
-- コミット・push・PR 作成・マージ・ブランチ削除は、そのたびに利用者の了承を得てから行う。前の了承を次の操作に流用しない。
+- 本体と非公開の `notes/` は、それぞれ既定の `master` で作業して直接コミットする。通常は作業ブランチやPRを作らない。コミット・push・PR作成・マージ・ブランチ削除は、そのたびに利用者の了承を得る。依頼に含まれている操作は再確認しない。
+- Windows版のEXE・ZIPを作るのは利用者が指定したときだけ。動作確認用のビルドは一時フォルダーに分ける。ビルドの依頼にタグ作成・push・Release公開は含まれない。公開は別途明示されたときだけ行う。
 - 新しい機能は、次の順で進める。
   1. 方針（目的・追加する設定・実装の考え方・範囲外・決めてほしいこと）を短くまとめ、利用者の確認を得る。大きい機能は `notes/design/<名前>.md` に仕様書を書く。
-  2. master から `feat/<名前>` ブランチを切り、下記「変更の進め方」に従う。
-  3. 「検証と完了」の確認後、コミット → push → PR 作成の順に進める。
-  4. 利用者が別にレビューとブラウザ確認を行う。指摘には「指摘を受けたとき」の手順で対応し、再検証後にコミット・push へ進む。
-  5. マージコミット（`gh pr merge --merge`）でマージする。
+  2. `master` の同期状態と作業中の変更を確認し、下記「変更の進め方」に従う。
+  3. 「検証と完了」の確認後、対象の変更だけをリポジトリごとにコミットし、依頼があればpushする。指摘には「指摘を受けたとき」の手順で対応する。
 - 判断に迷う仕様は、推測で決めずに選択肢を示して利用者に聞く。
 
 ## 変更の進め方
@@ -58,10 +57,11 @@ git clone https://github.com/devunit47/pkm-comment-reader-notes.git notes
 | 全テスト | `npm test`（`node --test`。Playwright と Chromium 系ブラウザがあればブラウザテストも実行。Windows では Edge を自動検出） |
 | 1ファイルだけ | `node --test tests/<file>.test.js` |
 | 総当たりを含む全テスト（リリース前） | `FULL_MATRIX=1 npm test`（PowerShell では `$env:FULL_MATRIX='1'; npm test`） |
-| Windows 配布版 | `npm run build:local`（`dist-local/`） |
+| Windows 起動用フォルダー（指定時のみ） | `npm run build:local`（`dist-local/`） |
+| Windows 配布用ZIPとSHA-256（指定時のみ） | `npm run package:windows`（`dist-windows/`） |
 
 - 外部パッケージのインストールは不要（依存なし）。
-- CI（`.github/workflows/ci.yml`）は PR で `npm run check`・`npm test`（Ubuntu）と `build:local`（Windows）を実行する。
+- CI（`.github/workflows/ci.yml`）は `master` へのpushとPRでUbuntuの `npm run check`・`npm test` とWindowsの `node --test tests/local-build.test.js` を実行する。通常のCIではEXE・ZIPを作成しない。バージョンタグのpushは配布版の作成と公開を開始する。
 
 ## コードの約束事
 

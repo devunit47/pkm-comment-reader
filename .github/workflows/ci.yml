@@ -15,7 +15,7 @@ jobs:
           node-version: '24.19.0'
       - run: npm run check
       - run: npm test
-  windows-build:
+  windows-staging-test:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -23,13 +23,4 @@ jobs:
         with:
           node-version: '24.19.0'
           architecture: x64
-      - run: npm run build:local
-      - name: Verify Windows distribution
-        shell: pwsh
-        run: |
-          foreach ($module in 'shared/connections', 'browser/kick', 'browser/youtube', 'server/youtube') {
-            if (!(Test-Path -LiteralPath "dist-local/src/$module.js" -PathType Leaf)) { throw "Missing chat module: $module" }
-          }
-          if (Get-ChildItem -LiteralPath 'dist-local/data' -Force -ErrorAction Stop) { throw 'Distribution must not contain user data.' }
-          & ./dist-local/node.exe --version
-          if ($LASTEXITCODE -ne 0) { throw 'Bundled Node.js failed to start.' }
+      - run: node --test tests/local-build.test.js

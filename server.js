@@ -69,5 +69,10 @@ export function createServer({ fetchImpl = globalThis.fetch, customizationDirect
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT ?? 5173);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535');
-  createServer().listen(port, '127.0.0.1', () => console.log(`Open http://localhost:${port}`));
+  // The portable app lives one level below the user's writable folders.
+  const options = process.argv[2] === '--portable' ? {
+    dataDirectory: new URL('../data/', import.meta.url),
+    customizationDirectory: new URL('../customization/', import.meta.url),
+  } : {};
+  createServer(options).listen(port, '127.0.0.1', () => console.log(`Open http://localhost:${port}`));
 }

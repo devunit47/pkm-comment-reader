@@ -4,6 +4,7 @@ node_modules/
 *.log
 
 dist-local/
+dist-windows/
 customization/
 data/
 

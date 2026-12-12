@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createServer } from '../server.js';
 import { stageLocalFiles } from '../scripts/build-local.js';
-import { chromium, executablePath, browserAvailable, blockExternalFonts, appReady } from './browser-support.js';
+import { chromium, executablePath, browserAvailable, blockExternalFonts, appReady, closeBrowser } from './browser-support.js';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 
@@ -22,15 +22,19 @@ const write = (url, headers, body) => new Promise((resolve, reject) => {
 
 async function serve(t, packaged) {
   const folder = await mkdtemp(join(tmpdir(), 'pokome-write-headers-'));
+  let server;
+  t.after(async () => {
+    if (server?.listening) await new Promise(resolve => server.close(resolve));
+    await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 30 });
+  });
   let factory = createServer;
   if (packaged) {
     await stageLocalFiles(pathToFileURL(folder + '/'));
-    factory = (await import(pathToFileURL(join(folder, 'server.js')).href)).createServer;
+    factory = (await import(pathToFileURL(join(folder, 'app', 'server.js')).href)).createServer;
   }
-  const server = factory({ dataDirectory: join(folder, 'data'), customizationDirectory: join(folder, 'customization') });
+  server = factory({ dataDirectory: join(folder, 'data'), customizationDirectory: join(folder, 'customization') });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  t.after(async () => { await new Promise(resolve => server.close(resolve)); await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 30 }); });
   return `http://127.0.0.1:${server.address().port}`;
 }
 
@@ -61,8 +65,8 @@ for (const packaged of [false, true]) {
 
   test(`${edition}: an actual browser supplies the required headers for design and image writes`, { skip: !browserAvailable, timeout: 30000 }, async t => {
     let browser;
+    t.after(() => closeBrowser(browser));
     const base = await serve(t, packaged);
-    t.after(() => browser?.close());
     browser = await chromium.launch({ headless: true, executablePath, timeout: 10000 });
     const page = await browser.newPage();
     page.setDefaultTimeout(10000); page.setDefaultNavigationTimeout(10000);

@@ -35,21 +35,14 @@ jobs:
           }
       - run: npm run check
       - run: npm test
-      - run: npm run build:local
-      - name: Package Windows distribution
+      - name: Package and verify the Windows distribution
         shell: pwsh
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          foreach ($module in 'shared/connections', 'browser/kick', 'browser/youtube', 'server/youtube') {
-            if (!(Test-Path -LiteralPath "dist-local/src/$module.js" -PathType Leaf)) { throw "Missing chat module: $module" }
-          }
-          if (Get-ChildItem -LiteralPath 'dist-local/data' -Force -ErrorAction Stop) { throw 'Distribution must not contain user data.' }
-          if (Get-ChildItem -LiteralPath 'dist-local/customization' -File -Recurse -Force -ErrorAction Stop) { throw 'Distribution must not contain custom files.' }
-          # Keep the empty data directory for the initial Google client setup.
-          $archive = Join-Path $PWD "pokome-reader-$env:RELEASE_TAG-windows-x64.zip"
-          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path -LiteralPath 'dist-local').Path, $archive)
+          npm run package:windows -- "$env:RELEASE_TAG"
       - name: Publish GitHub Release
+        working-directory: dist-windows
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,8 +50,6 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           $readerArchive = "pokome-reader-$env:RELEASE_TAG-windows-x64.zip"
-          $readerHash = (Get-FileHash -LiteralPath $readerArchive -Algorithm SHA256).Hash.ToLower()
-          Set-Content -LiteralPath "$readerArchive.sha256" -Value "$readerHash  $readerArchive" -Encoding ascii
           gh release view $env:RELEASE_TAG *> $null
           if ($LASTEXITCODE -eq 0) {
             throw 'This release already exists. Use a new version tag; published assets are immutable.'

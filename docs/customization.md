@@ -10,14 +10,17 @@ YouTube・Twitchのログインの認証情報は見た目と別に扱い、Wind
 
 Windowsローカル配布版・ローカル開発版のどちらでも、デザインエディタで配信デザイン・CSS・画像・雑談画面の配置を編集できます。適用した見た目（配信デザイン・CSS・雑談画面の配置・追加の文字と画像・出力の大きさ）は、アプリの`customization/current/`に保存します。接続先・音声・ユーザー管理・ホームの表示設定・履歴の保持件数・初回案内・配信出力の背景は、`data/settings.json`に保存します。ブラウザ・ポート・OBSのドックで同じ設定を使い、変更をすぐ反映します。接続中の接続は切り替えません。ホームはウィンドウ幅に合わせた標準の配置を使います。
 
-ローカル版だけは、次の専用フォルダーの素材をアプリ内の一覧から選べます。Windows配布版では`Start.cmd`、開発版では`package.json`と同じ場所に用意されます。
+ローカル版だけは、次の専用フォルダーの素材をアプリ内の一覧から選べます。Windows配布版では`ぽこめ Reader.exe`、開発版では`package.json`と同じ場所に用意されます。
 
 ```text
-アプリのフォルダー/
-  style.css                標準の外観（直接編集しない）
-  src/shared/theme.js      CSSの処理・編集例（直接編集しない）
-  src/shared/studio.js     配信デザインの初期設定（直接編集しない）
-  speech-background.svg    標準の読み上げ背景（直接編集しない）
+アプリのフォルダー/（Windows配布版）
+  ぽこめ Reader.exe        起動用
+  app/                     アプリ本体（開発版では次の4ファイルは従来どおり直下とsrcにあります）
+    style.css              標準の外観（直接編集しない）
+    src/shared/theme.js    CSSの処理・編集例（直接編集しない）
+    src/shared/studio.js   配信デザインの初期設定（直接編集しない）
+    speech-background.svg  標準の読み上げ背景（直接編集しない）
+  data/                    接続設定・認証情報など（人に渡さない）
   customization/
     styles/                利用者のCSS
     images/                利用者の画像
