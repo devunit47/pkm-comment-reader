@@ -51,12 +51,14 @@ export function visibleMessages(state) {
 export function clearMessages(state) {
   state.messages = [];
   state.selected = null;
+  state.pinnedSource = null;
   state.pinned = null;
   state.giftGroups = [];
 }
 
 export function setPinned(state, message) {
   state.pinned = message && !messageHidden(state, message) ? normalizeComment(message) : null;
+  state.pinnedSource = state.pinned && message.providerId ? { providerId: message.providerId, login: message.login } : null;
   return state.pinned;
 }
 
@@ -66,6 +68,7 @@ export function reconcilePinned(state) {
     (state.selected?.hidden && String(state.selected.id) === state.pinned.id) ||
     state.messages.some(message => String(message.id) === state.pinned.id && message.hidden);
   if (!hidden) return false;
+  state.pinnedSource = null;
   state.pinned = null;
   return true;
 }

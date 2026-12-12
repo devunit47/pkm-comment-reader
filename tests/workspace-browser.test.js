@@ -176,7 +176,6 @@ test('home connection cards use entered channels independently and validate miss
     });
     const base = 'http://127.0.0.1:' + server.address().port;
     await saveSetting(base, 'connections', { twitch: 'saved_channel', kick: 'saved-kick' });
-    await page.route('**/api/kick/channel/*', route => route.fulfill({ json: { chatroomId: 123 } }));
     await page.goto('http://127.0.0.1:' + server.address().port); await appReady(page);
     await page.locator('#twitch-channel').fill('edited_channel');
     await page.getByRole('button', { name: 'Twitchに接続', exact: true }).click();
@@ -252,9 +251,15 @@ test('local engines select voices, play synchronized previews, stop and persist 
     await page.locator('#speech-engine').selectOption('coeiroink');
     await page.waitForFunction(() => !document.querySelector('#voice').disabled);
     assert.equal(await page.locator('#voice').inputValue(), uuid + ':0');
+    assert.equal(await page.locator('#output-platform').inputValue(), 'twitch');
+    assert.equal(await page.locator('#test-voice').isDisabled(), true);
+    await page.locator('[data-page=home]').click();
+    await page.locator('#output-platform').selectOption('kick');
+    await openSettings(page, 'speech');
     await page.locator('#test-voice').click();
     await page.waitForFunction(() => document.querySelector('#speech-status').textContent === '読み上げ中');
-    await page.locator('#settings-platform').selectOption('twitch');
+    await page.locator('[data-page=home]').click();
+    await page.locator('#output-platform').selectOption('twitch');
     assert.equal(await page.locator('#speech-engine').inputValue(), 'voicevox');
     assert.equal(await page.locator('#speech-status').textContent(), '待機中');
     await waitForSettings(new URL(page.url()).origin, settings => settings.speechEngines.twitch.voicevox === '3' && settings.speechEngines.kick.coeiroink === uuid + ':0');

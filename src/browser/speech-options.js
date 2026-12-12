@@ -5,7 +5,7 @@ export { DEFAULT_SPEECH_OPTIONS, normalizeSpeechOptions } from '../shared/speech
 export function isSpeechUserExcluded(message, channel, options) {
   const login = (message.login || message.user).toLowerCase();
   return (options.skipNightbot && login === 'nightbot') ||
-    (options.skipBroadcaster && !!channel && login === channel.toLowerCase());
+    (options.skipBroadcaster && (message.owner || (!!channel && login === channel.toLowerCase())));
 }
 
 export function readSavedAutoSpeech(settings) {

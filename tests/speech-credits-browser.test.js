@@ -141,9 +141,12 @@ test('credits follow voice, style, engine and platform, survive reload and appea
   await page.locator('[data-page="home"]').click();
   assert.equal(await page.locator('#speech-engine').inputValue(), 'voicevox');
   await choose(page, 'coeiroink'); await credits(page, 'COEIROINK:つくよみちゃん');
-  await page.locator('#settings-platform').selectOption('kick'); await credits(page, '');
+  await page.locator('#settings-platform').selectOption('kick'); await credits(page, 'COEIROINK:つくよみちゃん');
+  await page.locator('[data-page=home]').click();
+  await page.locator('#output-platform').selectOption('kick'); await credits(page, '');
   await choose(page, 'voicevox'); await credits(page, 'VOICEVOX:ずんだもん');
-  await page.locator('#settings-platform').selectOption('twitch'); await credits(page, 'COEIROINK:つくよみちゃん');
+  await page.locator('[data-page=home]').click();
+  await page.locator('#output-platform').selectOption('twitch'); await credits(page, 'COEIROINK:つくよみちゃん');
   await choose(page, 'browser'); await credits(page, '');
   assert.deepEqual(errors, []);
 });
@@ -467,7 +470,9 @@ test('a late voice-list response cannot overwrite another engine or platform cre
   const finished = page.waitForResponse('**/api/speech/voicevox/voices');
   release(); await (await finished).finished();
   await page.waitForTimeout(100); await credits(page, 'COEIROINK:つくよみちゃん');
-  await page.locator('#settings-platform').selectOption('kick'); await credits(page, '');
+  await page.locator('#settings-platform').selectOption('kick'); await credits(page, 'COEIROINK:つくよみちゃん');
+  await page.locator('[data-page=home]').click();
+  await page.locator('#output-platform').selectOption('kick'); await credits(page, '');
   await choose(page, 'voicevox'); await credits(page, 'VOICEVOX:ずんだもん');
   assert.deepEqual(errors, []);
 });

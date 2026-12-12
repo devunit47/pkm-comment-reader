@@ -34,7 +34,7 @@ test('startup normalizes server settings without saving and writes only a chosen
   const server = fakeServer();
   server.external({ connections: { twitch: 'Channel', kick: '?' }, historyLimit: 20 });
   const store = await createSettingsStore({ fetchImpl: server.fetchImpl, watch: false });
-  assert.deepEqual(store.settings.connections, { twitch: 'channel', kick: '' });
+  assert.deepEqual(store.settings.connections, { twitch: 'channel', kick: '', youtube: '' });
   assert.equal(server.requests.length, 1);
   await store.set('historyLimit', 30);
   assert.equal(server.requests[1].url, '/api/settings/historyLimit');

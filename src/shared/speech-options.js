@@ -1,3 +1,4 @@
+import { enabledPlatforms } from './app-config.js';
 export const DEFAULT_SPEECH_OPTIONS = Object.freeze({
   maxLength: 100, skipUrls: true, skipDuplicates: true, skipCommands: false, userInterval: 0,
   skipNightbot: true, skipBroadcaster: true,
@@ -15,6 +16,6 @@ export function normalizeSpeechOptions(value = {}) {
 }
 
 export function normalizeAutoSpeech(saved) {
-  return Object.fromEntries(['twitch', 'kick'].map(platform => [platform,
+  return Object.fromEntries(enabledPlatforms.map(platform => [platform,
     typeof saved?.[platform] === 'boolean' ? saved[platform] : true]));
 }

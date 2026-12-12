@@ -139,7 +139,9 @@ browserTest('settings service switch appears only for per-service sections and k
   }
   await openSettings(page, 'speech');
   await page.locator('#settings-platform').selectOption('kick');
-  assert.equal(await page.locator('#chat-platform').textContent(), 'Kick', 'switching in settings switches the home service');
+  assert.equal(await page.locator('#chat-platform').textContent(), 'Twitch', 'settings cannot change the current stream');
+  assert.equal(await page.locator('#output-platform').inputValue(), 'twitch');
+  assert.ok(await page.locator('#test-voice').isDisabled());
   await page.locator('#max-length').fill('77'); await page.locator('#max-length').dispatchEvent('change');
   await waitForSettings(base, settings => settings.speechOptions?.kick?.maxLength === 77);
   await page.locator('#settings-platform').selectOption('twitch');

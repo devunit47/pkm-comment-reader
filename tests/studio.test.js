@@ -19,9 +19,9 @@ test('studio settings validate styles, bounds and raster data without accepting 
 });
 
 test('voice preferences restore separately and tolerate invalid settings', () => {
-  assert.deepEqual(readSavedVoices({ voices: { twitch: 'Japanese voice', kick: 'Other voice' } }), { twitch: 'Japanese voice', kick: 'Other voice' });
-  assert.deepEqual(readSavedVoices({ voices: { twitch: null, kick: false } }), { twitch: '', kick: '' });
-  assert.deepEqual(readSavedVoices(undefined), { twitch: '', kick: '' });
+  assert.deepEqual(readSavedVoices({ voices: { twitch: 'Japanese voice', kick: 'Other voice' } }), { twitch: 'Japanese voice', kick: 'Other voice', youtube: '' });
+  assert.deepEqual(readSavedVoices({ voices: { twitch: null, kick: false } }), { twitch: '', kick: '', youtube: '' });
+  assert.deepEqual(readSavedVoices(undefined), { twitch: '', kick: '', youtube: '' });
 });
 
 test('speech heading and font size persist with safe bounds and legacy defaults', () => {

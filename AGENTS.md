@@ -53,7 +53,7 @@ git clone https://github.com/devunit47/pkm-comment-reader-notes.git notes
 
 | 用途 | コマンド |
 | --- | --- |
-| 開発サーバー（Twitch・Kick） | `npm start` → http://localhost:5173 （配信出力は `/output.html`） |
+| 開発サーバー（YouTube・Twitch・Kick） | `npm start` → http://localhost:5173 （配信出力は `/output.html`） |
 | 構文チェック | `npm run check` |
 | 全テスト | `npm test`（`node --test`。Playwright と Chromium 系ブラウザがあればブラウザテストも実行。Windows では Edge を自動検出） |
 | 1ファイルだけ | `node --test tests/<file>.test.js` |
@@ -69,11 +69,11 @@ git clone https://github.com/devunit47/pkm-comment-reader-notes.git notes
 - 仕様書・計画・引き継ぎ・確認用素材は `notes/` に置き、公開リポジトリに入れない。
 - 画面の文言・文書は日本語。コード中のコメントは英語で、「なぜ」を短く書く。
 - 受け取ったコメントや設定は必ず正規化してから使う。描画は `textContent` のみで、`innerHTML` に利用者のデータを入れない。
-- 見た目（配信デザイン・テーマCSS・雑談画面の配置・追加の文字と画像・出力の大きさ）は `customization/current/design.json` と画像ファイルに保存し、`src/browser/design-client.js` の `createDesignStore` を通して読み書きする。接続先・音声・ユーザー管理・履歴件数・初回案内・配信出力の背景は `data/settings.json` に保存し、`src/browser/settings-client.js` の `createSettingsStore` を通して項目ごとに読み書きする。localStorage は使わず、個人の設定を customization に入れない。
+- 見た目（配信デザイン・テーマCSS・雑談画面の配置・追加の文字と画像・出力の大きさ）は `customization/current/design.json` と画像ファイルに保存し、`src/browser/design-client.js` の `createDesignStore` を通して読み書きする。接続先・音声・ユーザー管理・ホームの表示設定・履歴件数・初回案内・配信出力の背景は `data/settings.json` に保存し、`src/browser/settings-client.js` の `createSettingsStore` を通して項目ごとに読み書きする。localStorage は使わず、個人の設定を customization に入れない。
 - 雑談画面の配置と追加の文字・画像は比率（16:9・9:16・4:3）ごとに持つ。読み書きは `src/shared/design-model.js` の `talkLayout`・`talkOverlays`・`withTalk` を使う（未作成の比率はその比率の標準。ほかの比率を流用しない）。雑談モードは「出力の大きさ」の比率、配信出力は自分の大きさに最も近い比率（`nearestRatio`）、配置の編集中は「編集する比率」を表示する。
 - design.json の画像は `images/<SHA-256>.<拡張子>` の参照。正規化は `src/shared/design-model.js` の `normalizeDesign`（画像目録で検査）を使い、`normalizeStudio`・`normalizeOverlays` を design.json に使うときは `studioOptions`・`overlayOptions` を渡す（渡さないと画像参照が消える）。保存済みの設計オブジェクトは直接書き換えず、複製してから編集する。
 - 提供するのはローカル版だけ（Windows 配布版と開発版）。GitHub Pages は静的な移転案内（`pages/index.html`）だけを公開し、アプリは置かない。
-- Windows 配布版は Twitch 専用。Kick は開発版だけで有効（Twitch 版の完成後に配布版へ追加する予定）。カメラ・マイクは扱わない。
+- Windows 配布版と開発版は同じ3社に対応する。マージは規約を確認した操作画面に限る。カメラ・マイクは扱わない。
 - 新しいブラウザ用ファイルは `src/server/asset-manifest.js` の `BROWSER_ASSETS` に追加する。
 - テーマCSS（`src/shared/theme.js` の `compileTheme`）は `.pokome-workspace` 以下の通常ルール・`@media`・`@supports` だけを受け付ける。`@layer` は拒否する（次の項目の前提）。
 - 「配信デザイン」の明示設定は、テーマCSSより優先する。`style.css` の先頭で宣言した `@layer pokome-settings` に、`!important` 付きで規則を書く。配信画面へ書き込む CSS 変数も `setProperty(name, value, 'important')` で書く。「テーマのまま」の項目は、属性も変数も書かない。
@@ -97,7 +97,7 @@ git clone https://github.com/devunit47/pkm-comment-reader-notes.git notes
 | `src/browser/design-preview.js` | 文字・画像の追加とデザインプレビュー（iframe） |
 | `src/browser/workspace.js` / `src/shared/workspace-model.js` | 枠の配置（％座標・重なり順・非表示） |
 | `src/shared/theme.js` | テーマCSSの検証と適用 |
-| `src/browser/chat-state.js` / `src/shared/connections.js` | コメント履歴と Twitch・Kick 接続 |
+| `src/browser/chat-state.js` / `src/shared/connections.js` | コメント履歴と3社の接続 |
 
 仕様書は `notes/design/`、引き継ぎは `notes/handoff.md`、確認用素材は `notes/samples/`。利用者向けの説明は `README.md` と `docs/customization.md`。
 

@@ -99,6 +99,11 @@ browserTest('talk renders at the output size and preserves preview geometry thro
   await editor.locator('#cancel-design').click();
   for (const viewport of [{ width: 640, height: 360 }, { width: 150, height: 700 }, { width: 2160, height: 3840 }]) {
     await page.setViewportSize(viewport);
+    // Wait for the parent ResizeObserver before measuring the transformed frame.
+    await page.waitForFunction(({ width, height }) => {
+      const box = document.getElementById('talk-viewport').getBoundingClientRect();
+      return Math.abs(box.width - width) < 1 || Math.abs(box.height - height) < 1;
+    }, viewport);
     assert.deepEqual(await live.locator('#talk-stage').evaluate(metrics), actual, 'resizing only scales the completed scene');
     const box = await page.locator('#talk-frame').boundingBox();
     const scale = Math.min(viewport.width / 1080, viewport.height / 1920);

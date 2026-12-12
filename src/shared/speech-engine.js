@@ -1,3 +1,4 @@
+import { enabledPlatforms } from './app-config.js';
 const ENGINE_NAMES = Object.freeze({ voicevox: 'VOICEVOX', coeiroink: 'COEIROINK' });
 
 export function validLocalVoiceId(engine, id) {
@@ -39,7 +40,7 @@ export function speechDisplayCredits(preference, voices, currentSpeech = null, p
 }
 
 export function normalizeSpeechEngines(saved) {
-  const result = { twitch: { engine: 'browser', voicevox: '', coeiroink: '' }, kick: { engine: 'browser', voicevox: '', coeiroink: '' } };
+  const result = Object.fromEntries(enabledPlatforms.map(name => [name, { engine: 'browser', voicevox: '', coeiroink: '' }]));
     for (const platform of Object.keys(result)) {
       if (['browser', 'voicevox', 'coeiroink'].includes(saved?.[platform]?.engine)) result[platform].engine = saved[platform].engine;
       for (const engine of ['voicevox', 'coeiroink']) {
