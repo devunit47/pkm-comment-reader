@@ -124,11 +124,11 @@ test('home disconnect still works when another screen clears the saved channel',
   assert.equal(await page.evaluate(() => window.qaSocket.closed), true);
 });
 
-test('moved connection descriptions stay visible in narrow home cards and follow edition availability', { skip: !browserAvailable }, async t => {
+test('moved connection descriptions stay visible in narrow home cards for all three services', { skip: !browserAvailable }, async t => {
   const page = await fixture(t);
   const saved = '接続成功したチャンネルをサービスごとに記憶します。次回は入力欄に復元されます。自動接続は行いません。';
   const twitch = '公開チャットを匿名で受信します。';
-  const kick = '公開チャットを読み取り専用で受信します。Kick側の接続仕様が変わると利用できなくなる場合があります。';
+  const kick = '同じPCのStreamer.bot経由で受信します。';
   for (const width of [1440, 300, 150]) {
     await page.setViewportSize({ width, height: 1000 });
     for (const text of [saved, twitch, kick]) {
@@ -139,11 +139,17 @@ test('moved connection descriptions stay visible in narrow home cards and follow
     }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, `${width}px descriptions fit`);
   }
-  // The Windows build supplies only Twitch through this same module.
-  await page.route('**/src/shared/app-config.js', route => route.fulfill({ contentType: 'text/javascript', body: "export const enabledPlatforms = Object.freeze(['twitch']); export const twitchClientId = '';" }));
-  await page.reload(); await appReady(page);
-  assert.equal(await page.locator('#home-connections').getByText(saved, { exact: true }).isVisible(), true);
-  assert.equal(await page.locator('#home-connections').getByText(twitch, { exact: true }).isVisible(), true);
-  assert.equal(await page.locator('#home-connections [data-service=kick]').isVisible(), false);
-  assert.equal(await page.locator('#home-connections').getByText(kick, { exact: true }).isVisible(), false);
+  assert.equal(await page.locator('#home-connections [data-service=youtube]').isVisible(), true);
+  assert.equal(await page.locator('#home-connections [data-service=kick]').isVisible(), true);
+});
+
+test('an unconfigured YouTube connection links directly to local setup and stays disconnected', { skip: !browserAvailable }, async t => {
+  const page = await fixture(t);
+  await page.locator('#youtube-account').filter({ hasText: '初期設定' }).waitFor();
+  const guide = page.locator('#youtube-setup');
+  assert.equal(await guide.isVisible(), true);
+  await guide.click();
+  assert.equal(await page.locator('#youtube-settings details[open]').isVisible(), true);
+  assert.equal(await page.locator('#youtube-account-action').isDisabled(), true);
+  assert.equal(await page.locator('#youtube-connection-toggle').isVisible(), false);
 });

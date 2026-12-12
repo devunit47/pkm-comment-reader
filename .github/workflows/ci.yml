@@ -27,6 +27,9 @@ jobs:
       - name: Verify Windows distribution
         shell: pwsh
         run: |
-          if (Test-Path -LiteralPath 'dist-local/src/browser/kick.js') { throw 'Kick must not be distributed.' }
+          foreach ($module in 'shared/connections', 'browser/kick', 'browser/youtube', 'server/youtube') {
+            if (!(Test-Path -LiteralPath "dist-local/src/$module.js" -PathType Leaf)) { throw "Missing chat module: $module" }
+          }
+          if (Get-ChildItem -LiteralPath 'dist-local/data' -Force -ErrorAction Stop) { throw 'Distribution must not contain user data.' }
           & ./dist-local/node.exe --version
           if ($LASTEXITCODE -ne 0) { throw 'Bundled Node.js failed to start.' }

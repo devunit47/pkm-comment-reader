@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ChatConnection, parseTwitchMessage, readSavedConnections, validChannel, connectionPresentation } from '../src/shared/connections.js';
+import { ChatConnection, parseTwitchMessage, readSavedConnections, validChannel, youtubeVideoId, connectionPresentation } from '../src/shared/connections.js';
 import { parseKickMessage } from '../src/browser/kick.js';
 import { eventHeading } from '../src/shared/comment-model.js';
 
@@ -28,122 +28,110 @@ function client(platform, options = {}) {
   const statuses = [], messages = [], connected = [];
   const connection = new ChatConnection(platform, {
     WebSocketClass: FakeSocket,
-    fetchImpl: async () => ({ ok: true, json: async () => ({ chatroomId: 123 }) }),
     onStatus: (...values) => statuses.push(values),
     onMessage: message => messages.push(message),
     onConnected: channel => connected.push(channel), ...options,
   });
   return { connection, statuses, messages, connected };
 }
-const kickMessage = (room = 'chatrooms.123.v2', id = 'message-1') => ({
-  event: 'App\\Events\\ChatMessageEvent', channel: room,
-  data: JSON.stringify({ id, sender: { username: 'same_user' }, content: 'Kick only', created_at: '2026-10-01T10:00:00Z' }),
+const kickMessage = (source = 'Kick', messageId = 'message-1') => ({
+  event: { source, type: 'ChatMessage' }, timeStamp: '2026-10-01T10:00:00Z',
+  data: { messageId, user: { name: 'same_user', login: 'same_user' }, text: 'Kick only' },
 });
+const hello = { request: 'Hello', info: { name: 'Streamer.bot' } };
+const account = { id: 'account', status: 'ok', platforms: { kick: { broadcasterLogin: 'channel-two' } }, connected: ['kick'] };
 
-test('browser fetch retains its required global receiver', async t => {
-  const original = globalThis.fetch;
-  globalThis.fetch = async function () {
-    assert.equal(this, globalThis);
-    return { ok: true, json: async () => ({ chatroomId: 123 }) };
-  };
-  t.after(() => { globalThis.fetch = original; });
-  const kick = client('kick', { fetchImpl: undefined });
-  t.after(() => kick.connection.disconnect());
-  await kick.connection.connect('kick-channel');
-  assert.ok(kick.connection.socket);
-});
-
-test('both sockets can receive independently; disconnecting Twitch leaves Kick connected', async t => {
+test('Twitch and Streamer.bot receive independently and only use the confirmed Kick subscription', async t => {
   const twitch = client('twitch'), kick = client('kick');
   t.after(() => { twitch.connection.disconnect(); kick.connection.disconnect(); });
   await twitch.connection.connect('channel_one');
-  await kick.connection.connect('channel-two');
+  await kick.connection.connect('');
   const tw = twitch.connection.socket, ki = kick.connection.socket;
   tw.onopen();
-  tw.receive(':tmi.twitch.tv 366 justinfan123 #channel_one :End of /NAMES list\r\n');
-  ki.receive({ event: 'pusher:connection_established', data: '{"activity_timeout":120}' });
-  assert.equal(JSON.parse(ki.sent[0]).data.channel, 'chatrooms.123.v2');
-  ki.receive({ event: 'pusher_internal:subscription_succeeded', channel: 'chatrooms.123.v2' });
-  tw.receive(':same_user!same_user@same_user.tmi.twitch.tv PRIVMSG #channel_one :Twitch only\r\n');
+  tw.receive(':tmi.twitch.tv 366 justinfan123 #channel_one :End of /NAMES list');
+  assert.equal(ki.url, 'ws://127.0.0.1:8080/');
+  ki.receive(hello);
+  assert.equal(JSON.parse(ki.sent[0]).request, 'GetBroadcaster');
+  ki.receive(account);
+  assert.deepEqual(JSON.parse(ki.sent[1]).events.Kick, ['ChatMessage', 'BroadcasterChatDisconnected']);
   ki.receive(kickMessage());
-  ki.receive(kickMessage()); // A duplicated Kick event must be displayed only once.
-  ki.receive(kickMessage('chatrooms.999.v2', 'other-room'));
-  assert.deepEqual(twitch.messages, [{ user: 'same_user', login: 'same_user', text: 'Twitch only', color: '', badges: [], roomId: '', parts: [{ type: 'text', text: 'Twitch only' }] }]);
-  assert.equal(kick.messages.length, 1);
-  assert.equal(kick.messages[0].text, 'Kick only');
-  assert.deepEqual(twitch.connected, ['channel_one']);
+  assert.deepEqual(kick.messages, []);
+  ki.receive({ status: 'ok', id: 'subscribe' });
+  tw.receive(':same_user!same_user@same_user.tmi.twitch.tv PRIVMSG #channel_one :Twitch only');
+  ki.receive(kickMessage());
+  ki.receive(kickMessage());
+  ki.receive(kickMessage('Twitch', 'other-room'));
+  assert.equal(twitch.messages[0].text, 'Twitch only');
+  assert.deepEqual(kick.messages.map(m => m.text), ['Kick only']);
   assert.deepEqual(kick.connected, ['channel-two']);
   twitch.connection.disconnect();
   assert.equal(ki.closed, undefined);
-  ki.receive(kickMessage('chatrooms.123.v2', 'message-2'));
+  ki.receive(kickMessage('Kick', 'message-2'));
   assert.equal(kick.messages.length, 2);
-  ki.receive({ event: 'pusher:ping', data: {} });
-  assert.equal(JSON.parse(ki.sent.at(-1)).event, 'pusher:pong');
+  ki.receive({ event: { source: 'Kick', type: 'BroadcasterChatDisconnected' } });
+  assert.equal(ki.closed, true);
 });
 
-test('late events from old sockets and cancelled Kick lookups are ignored', async t => {
-  const twitch = client('twitch');
-  t.after(() => twitch.connection.disconnect());
-  await twitch.connection.connect('old_channel');
-  const old = twitch.connection.socket;
-  await twitch.connection.connect('new_channel');
-  old.receive(':tmi.twitch.tv 366 justinfan #old_channel :End\r\n');
-  old.receive(':user!user@host PRIVMSG #old_channel :obsolete\r\n');
-  assert.equal(twitch.connected.length, 0);
-  assert.equal(twitch.messages.length, 0);
-  let resolve;
-  let lookupStarted;
-  const started = new Promise(done => { lookupStarted = done; });
-  const kick = client('kick', { fetchImpl: () => new Promise(done => { resolve = done; lookupStarted(); }) });
-  t.after(() => kick.connection.disconnect());
-  const pending = kick.connection.connect('old-channel');
-  await started;
-  kick.connection.disconnect();
-  resolve({ ok: true, json: async () => ({ chatroomId: 123 }) });
-  await pending;
-  assert.equal(kick.connection.socket, null);
-  assert.equal(kick.connected.length, 0);
+test('late events from old sockets and failed subscriptions do not change the last connected channel', async t => {
+  for (const platform of ['twitch', 'kick']) {
+    const { connection, connected, messages } = client(platform);
+    t.after(() => connection.disconnect());
+    await connection.connect('old_channel');
+    const old = connection.socket;
+    await connection.connect('new_channel');
+    old.receive(':tmi.twitch.tv 366 justinfan #old_channel :End');
+    old.receive(':user!user@host PRIVMSG #old_channel :obsolete');
+    old.receive(hello); old.receive(account); old.receive({ id: 'subscribe', status: 'ok' }); old.receive(kickMessage());
+    if (platform === 'kick') {
+      const socket = connection.socket;
+      socket.receive(hello); socket.receive(account); socket.receive({ id: 'subscribe', status: 'error' });
+      assert.equal(socket.closed, true);
+    }
+    assert.deepEqual(connected, []); assert.deepEqual(messages, []);
+  }
 });
 
-test('failed lookup or subscription never overwrites a successful previous connection', async t => {
-  const saved = { twitch: 'previous_tw', kick: 'previous-kick' };
-  const kick = client('kick', { onConnected: channel => { saved.kick = channel; } });
-  t.after(() => kick.connection.disconnect());
-  await kick.connection.connect('new-kick');
-  kick.connection.socket.receive({ event: 'pusher:error', data: { code: 4001 } });
-  assert.equal(saved.kick, 'previous-kick');
-  assert.equal(saved.twitch, 'previous_tw');
-  const failed = client('kick', {
-    fetchImpl: async () => ({ ok: false, json: async () => ({ error: 'Not found' }) }),
-    onConnected: channel => { saved.kick = channel; },
-  });
-  await failed.connection.connect('missing');
-  assert.equal(failed.connection.socket, null);
-  assert.equal(saved.kick, 'previous-kick');
+test('Streamer.bot authenticates a challenge without sending the password and rejects invalid ports', async t => {
+  const { connection, connected } = client('kick');
+  t.after(() => connection.disconnect());
+  await assert.rejects(connection.connect('', { port: '8000@outside' }));
+  await connection.connect('', { port: 8790, password: 'test-password' });
+  const socket = connection.socket;
+  assert.equal(socket.url, 'ws://127.0.0.1:8790/');
+  await socket.onmessage({ data: JSON.stringify({ ...hello, authentication: { salt: 'salt', challenge: 'nonce' } }) });
+  const auth = JSON.parse(socket.sent[0]);
+  const { createHash } = await import('node:crypto');
+  const hash = s => createHash('sha256').update(s).digest('base64');
+  assert.equal(auth.authentication, hash(hash('test-passwordsalt') + 'nonce'));
+  assert.doesNotMatch(socket.sent[0], /test-password/);
+  socket.receive({ status: 'ok', id: auth.id });
+  assert.equal(JSON.parse(socket.sent[1]).request, 'GetBroadcaster');
+  socket.receive({ ...account, connected: [] });
+  assert.equal(socket.closed, true); assert.deepEqual(connected, []);
 });
 
 test('previous connections restore separately and invalid saved values are ignored', () => {
   const saved = { connections: { twitch: 'Previous_TW', kick: 'previous-kick' } };
-  assert.deepEqual(readSavedConnections(saved), { twitch: 'previous_tw', kick: 'previous-kick' });
-  assert.deepEqual(readSavedConnections({ connections: null }), { twitch: '', kick: '' });
-  assert.deepEqual(readSavedConnections({ connections: { twitch: 'https://twitch.tv/a', kick: 'safe-kick' } }), { twitch: '', kick: 'safe-kick' });
-  assert.deepEqual(readSavedConnections(undefined), { twitch: '', kick: '' });
+  assert.deepEqual(readSavedConnections(saved), { twitch: 'previous_tw', kick: 'previous-kick', youtube: '' });
+  assert.deepEqual(readSavedConnections({ connections: null }), { twitch: '', kick: '', youtube: '' });
+  assert.deepEqual(readSavedConnections({ connections: { twitch: 'https://twitch.tv/a', kick: 'safe-kick' } }), { twitch: '', kick: 'safe-kick', youtube: '' });
+  assert.deepEqual(readSavedConnections(undefined), { twitch: '', kick: '', youtube: '' });
   assert.equal(validChannel('kick', '../private'), false);
   assert.equal(validChannel('twitch', 'has-hyphen'), false);
 });
 
 test('malformed and wrong-room messages do not enter a service history', () => {
-  assert.equal(parseKickMessage({ ...kickMessage(), data: '{bad' }, 'chatrooms.123.v2'), null);
-  assert.equal(parseKickMessage(kickMessage(), 'chatrooms.456.v2'), null);
+  assert.equal(parseKickMessage({ ...kickMessage(), data: '{bad' }), null);
+  assert.equal(parseKickMessage(kickMessage('YouTube')), null);
   assert.equal(parseTwitchMessage(':user!user@host PRIVMSG #other :hello', 'expected'), null);
   assert.deepEqual(parseTwitchMessage('@display-name=Name\\sHere :user!user@host PRIVMSG #expected :hello', 'expected'), { user: 'Name Here', login: 'user', text: 'hello', color: '', badges: [], roomId: '', parts: [{ type: 'text', text: 'hello' }] });
 });
 
 test('sender account identity survives different display names on both services', () => {
   assert.equal(parseTwitchMessage('@display-name=配信者 :owner!owner@host PRIVMSG #owner :hello', 'owner').login, 'owner');
-  const event = { ...kickMessage(), data: { sender: { username: 'Display Name', slug: 'owner' }, content: 'hello' } };
-  assert.equal(parseKickMessage(event, 'chatrooms.123.v2').login, 'owner');
-  assert.equal(parseKickMessage(kickMessage(), 'chatrooms.123.v2').login, 'same_user');
+  const event = { ...kickMessage(), data: { user: { name: 'Display Name', login: 'owner' }, text: 'hello' } };
+  assert.equal(parseKickMessage(event).login, 'owner');
+  assert.equal(parseKickMessage(kickMessage()).login, 'same_user');
 });
 
 test('Twitch uses browser WebSocket without a local server', async () => {
@@ -228,4 +216,62 @@ test('community gifts carry their shared id and the recorded gift count', () => 
   const single = parseTwitchMessage(notice('msg-id=subgift;login=giver;msg-param-community-gift-id=1938352412556766640;msg-param-recipient-display-name=Recipient;msg-param-gift-months=1;msg-param-sender-count=0;msg-param-sub-plan=1000'), 'expected');
   assert.deepEqual(single.event, { kind: 'gift', plan: '1000', giftMonths: 1, recipient: 'Recipient', group: '1938352412556766640' });
   for (const bad of ['', 'a\\sb', 'x'.repeat(65)]) assert.equal(parseTwitchMessage(notice(`msg-id=subgift;msg-param-community-gift-id=${bad}`), 'expected').event.group, undefined);
+});
+
+test('YouTube accepts canonical video links with case-sensitive IDs only', () => {
+  const id = 'Ab-cDef_123';
+  for (const link of [id, 'https://youtu.be/' + id + '?t=1', 'https://www.youtube.com/watch?v=' + id + '&t=30',
+    'https://youtube.com/live/' + id, 'https://m.youtube.com/shorts/' + id]) assert.equal(youtubeVideoId(link), id);
+  for (const link of ['<invalid>', 'https://youtube.com.example/watch?v=' + id, 'https://evil@www.youtube.com/live/' + id,
+    'http://youtu.be/' + id, 'https://youtu.be/' + id + '/extra', 'https://www.youtube.com/watch?v=short']) assert.equal(youtubeVideoId(link), '');
+});
+
+test('YouTube honors the service polling interval, separates history and ignores an outstanding page after disconnect', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = [], batches = [], delayed = Promise.withResolvers();
+  const { connection, connected, statuses } = client('youtube', {
+    onBatch: (data, initial) => batches.push({ data, initial }),
+    fetchImpl: async (url, init) => {
+      assert.equal(url, '/api/youtube/chat');
+      calls.push({ data: JSON.parse(init.body), signal: init.signal });
+      if (calls.length === 3) return delayed.promise;
+      return Response.json({ chatId: 'id', messages: [], pageToken: 'page' + calls.length, interval: calls.length === 1 ? 22000 : 1000 });
+    },
+  });
+  t.after(() => connection.disconnect(false));
+  await connection.connect('https://youtu.be/Ab-cDef_123');
+  assert.deepEqual(connected, ['Ab-cDef_123']);
+  assert.deepEqual(calls[0].data, { videoId: 'Ab-cDef_123' });
+  t.mock.timers.tick(21999);
+  assert.equal(calls.length, 1);
+  t.mock.timers.tick(1);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls[1].data, { chatId: 'id', pageToken: 'page1' });
+  assert.deepEqual(batches.map(batch => batch.initial), [true, false]);
+  t.mock.timers.tick(5999);
+  assert.equal(calls.length, 2);
+  t.mock.timers.tick(1);
+  assert.equal(calls.length, 3);
+  connection.disconnect();
+  assert.ok(calls[2].signal.aborted);
+  delayed.resolve(Response.json({ messages: [{ id: 'late' }] }));
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(60000);
+  assert.equal(batches.length, 2);
+  assert.equal(statuses.at(-1)[0], '未接続');
+  assert.equal(calls.length, 3);
+});
+
+test('a Kick disconnect while the subscription is being acknowledged takes precedence over a late success', async t => {
+  const { connection, statuses, connected } = client('kick');
+  t.after(() => connection.disconnect(false));
+  await connection.connect('');
+  const socket = connection.socket;
+  socket.receive(hello);
+  socket.receive(account);
+  socket.receive({ event: { source: 'Kick', type: 'BroadcasterChatDisconnected' } });
+  socket.receive({ status: 'ok', id: 'subscribe' });
+  assert.equal(socket.closed, true);
+  assert.deepEqual(connected, []);
+  assert.equal(connectionPresentation(statuses.at(-1)[0]).kind, 'error');
 });

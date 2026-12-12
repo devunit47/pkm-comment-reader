@@ -1,15 +1,15 @@
-// Every edition runs on the local server; only the enabled services differ.
-export function editionInfo(platforms) {
+// Development and packaged builds share the same local capabilities.
+export function editionInfo() {
   return {
-    title: platforms.includes('kick') ? 'ローカル開発版' : 'Windows ローカル配布版',
-    services: platforms.includes('kick') ? 'Twitch・Kick（個別のチャット）' : 'Twitchのみ。Kickはローカル開発版のみ対応',
+    title: 'ローカル版',
+    services: 'YouTube（Googleログイン）・Twitch・Kick（Streamer.bot）。マージは手元の操作画面のみ',
     speech: 'ブラウザ標準音声、VOICEVOX・COEIROINK v2（別途インストール・起動が必要）',
     files: 'customizationフォルダーのCSS・画像を一覧から選べます。ファイル選択での個別読み込みもできます',
   };
 }
 
-export function initializeCustomization({ platforms, designStore }) {
-  const edition = editionInfo(platforms);
+export function initializeCustomization({ designStore }) {
+  const edition = editionInfo();
   const capabilities = document.createElement('section');
   capabilities.className = 'panel studio-form';
   capabilities.id = 'edition-capabilities';
@@ -17,14 +17,14 @@ export function initializeCustomization({ platforms, designStore }) {
   const heading = document.createElement('h2'); heading.textContent = `この版でできること：${edition.title}`;
   const list = document.createElement('ul');
   for (const text of [edition.services, edition.speech, edition.files,
-    '配色・画像・CSS・配置の変更ができます。見た目はアプリのcustomizationフォルダー、接続先・音声などの設定はdata/settings.jsonに保存されます。同じアプリのフォルダーなら、ブラウザ・ポート・OBSのドックで同じ設定を使えます',
+    '配色・画像・CSS・配置の変更ができます。見た目はアプリのcustomizationフォルダー、ホームの表示設定・接続先・音声などの設定はdata/settings.jsonに保存されます。同じアプリのフォルダーなら、ブラウザ・ポート・OBSのドックで同じ設定を使えます',
     'コメントの送信・配信サービス側のBAN、カメラ／マイクの取得はできません。チャット接続にはインターネットが必要です']) {
     const item = document.createElement('li'); item.textContent = text; list.append(item);
   }
   fields.append(heading, list); capabilities.append(fields);
   document.querySelector('#setup-dialog .setup-actions').before(capabilities);
   document.getElementById('edition-label').textContent = `ぽこめ Reader / ${edition.title}`;
-  document.getElementById('platform-help').textContent = `${edition.title} · ${platforms.includes('kick') ? 'Twitch・Kick' : 'Twitch専用'}`;
+  document.getElementById('platform-help').textContent = `${edition.title} · YouTube・Twitch・Kick`;
 
   // Keep protected-original guidance visible outside page navigation.
   const recovery = document.createElement('p'); recovery.id = 'appearance-recovery';

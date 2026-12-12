@@ -1,3 +1,5 @@
+import { listenKick } from '../browser/kick.js';
+import { enabledPlatforms } from './app-config.js';
 import { normalizeCommentContent, normalizeCommentEvent, normalizeRoomId, parseTwitchEmotes } from './comment-model.js';
 export function connectionPresentation(status) {
   if (status === '接続中') return { kind: 'connected', label: '接続済み', detail: 'コメント受信待機中' };
@@ -9,15 +11,16 @@ export function connectionPresentation(status) {
 }
 
 export function validChannel(platform, channel) {
+  if (platform === 'youtube') return typeof channel === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(channel);
   return typeof channel === 'string' && (platform === 'twitch'
     ? /^[a-z0-9_]{1,25}$/i.test(channel)
     : platform === 'kick' && /^[a-z0-9_-]{1,50}$/i.test(channel));
 }
 
 export function normalizeConnections(saved) {
-  const result = { twitch: '', kick: '' };
+  const result = Object.fromEntries(enabledPlatforms.map(name => [name, '']));
   for (const platform of Object.keys(result)) {
-    if (validChannel(platform, saved?.[platform])) result[platform] = saved[platform].toLowerCase();
+    if (validChannel(platform, saved?.[platform])) result[platform] = platform === 'youtube' ? saved[platform] : saved[platform].toLowerCase();
   }
   return result;
 }
@@ -61,10 +64,26 @@ export function parseTwitchMessage(line, channel) {
     ...(event ? { event } : {}), ...(tags.id ? { id: tags.id.slice(0, 200) } : {}) };
 }
 
-// Each instance owns one service's socket, lookup, timers and callbacks.
+export function youtubeVideoId(input) {
+  if (validChannel('youtube', input)) return input;
+  let url;
+  try { url = new URL(input); } catch { return ''; }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return '';
+  const parts = url.pathname.split('/').filter(Boolean);
+  let id;
+  if (url.hostname === 'youtu.be' && parts.length === 1) id = parts[0];
+  if (['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(url.hostname)) {
+    if (url.pathname === '/watch') id = url.searchParams.get('v');
+    else if (['live', 'shorts'].includes(parts[0]) && parts.length === 2) id = parts[1];
+  }
+  return validChannel('youtube', id) ? id : '';
+}
+
+// Each instance owns one service's transport, timers and callbacks.
 export class ChatConnection {
-  constructor(platform, { onStatus, onMessage, onConnected, onRoomId = () => {}, WebSocketClass = globalThis.WebSocket,
-    fetchImpl = (...args) => globalThis.fetch(...args), timeoutMs = 15000 }) {
+  constructor(platform, { onStatus, onMessage, onConnected, onRoomId = () => {}, onBatch = () => {},
+    WebSocketClass = globalThis.WebSocket, fetchImpl = (...args) => globalThis.fetch(...args), timeoutMs = 15000 }) {
+    this.onBatch = onBatch;
     this.platform = platform;
     this.onStatus = onStatus;
     this.onMessage = onMessage;
@@ -83,8 +102,6 @@ export class ChatConnection {
     this.lookup?.abort();
     this.lookup = null;
     clearTimeout(this.timer);
-    clearTimeout(this.heartbeat);
-    clearTimeout(this.pongTimer);
     const old = this.socket;
     this.socket = null;
     this.roomId = '';
@@ -92,9 +109,11 @@ export class ChatConnection {
     if (report) this.onStatus('未接続', '');
   }
 
-  async connect(channel) {
-    channel = channel.trim().toLowerCase();
-    if (!validChannel(this.platform, channel)) throw new Error('チャンネル名を確認してください。');
+  async connect(channel, { port = 8080, password = '' } = {}) {
+    channel = this.platform === 'youtube' ? youtubeVideoId(channel.trim()) : channel.trim().toLowerCase();
+    if (this.platform === 'kick') {
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('ポート番号を確認してください。');
+    } else if (!validChannel(this.platform, channel)) throw new Error('接続先を確認してください。');
     this.disconnect(false);
     const generation = this.generation;
     const current = () => generation === this.generation;
@@ -104,124 +123,86 @@ export class ChatConnection {
       this.onStatus(message, channel);
     };
     this.onStatus('接続準備中', channel);
-    let room;
-    let kick;
-    if (this.platform === 'kick') {
+    if (this.platform === 'youtube') {
       const controller = new AbortController();
       this.lookup = controller;
-      this.timer = setTimeout(() => fail('チャンネル情報の取得タイムアウト'), this.timeoutMs);
-      try {
-        // Load Kick only for the development browser connection.
-        kick = await import('../browser/kick.js');
+      const poll = async (cursor = null) => {
         if (!current()) return;
-        const response = await this.fetchImpl(`/api/kick/channel/${encodeURIComponent(channel)}`, {
-          signal: controller.signal,
-        });
-        const data = await response.json();
-        if (!current()) return;
-        if (!response.ok || !Number.isSafeInteger(data.chatroomId) || data.chatroomId < 1) {
-          throw new Error(typeof data.error === 'string' ? data.error : 'Kickのチャンネル情報を取得できません。');
+        const timeout = setTimeout(() => fail('YouTubeの応答がありません。再接続してください。'), 30000);
+        this.timer = timeout;
+        try {
+          const response = await this.fetchImpl('/api/youtube/chat', { method: 'POST', signal: controller.signal,
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cursor || { videoId: channel }) });
+          const data = await response.json();
+          clearTimeout(timeout);
+          if (!current()) return;
+          if (!response.ok || !Array.isArray(data.messages)) return fail(data.error || 'YouTubeの受信に失敗しました。');
+          if (!cursor) { this.onStatus('接続中', channel); this.onConnected(channel); }
+          this.onBatch(data, !cursor);
+          if (!data.pageToken || !data.chatId) return fail('切断されました。配信が終了しました。');
+          this.timer = setTimeout(() => poll({ chatId: data.chatId, pageToken: data.pageToken }), Math.max(6000, data.interval || 0));
+        } catch {
+          clearTimeout(timeout);
+          if (current()) fail('YouTubeに接続できません。再接続してください。');
         }
-        room = `chatrooms.${data.chatroomId}.v2`;
-      } catch (error) {
-        if (current()) fail(error.message || 'Kickのチャンネル情報を取得できません。');
-        return;
-      }
-      clearTimeout(this.timer);
-      this.lookup = null;
+      };
+      return poll();
     }
-    if (!current()) return;
     let ws;
     try {
-      ws = new this.WebSocketClass(this.platform === 'kick' ? kick.KICK_SOCKET_URL : 'wss://irc-ws.chat.twitch.tv:443');
+      ws = new this.WebSocketClass(this.platform === 'kick' ? `ws://127.0.0.1:${port}/` : 'wss://irc-ws.chat.twitch.tv:443');
     } catch { fail('接続失敗'); return; }
     this.socket = ws;
     this.timer = setTimeout(() => fail('接続タイムアウト — 再接続してください'), this.timeoutMs);
-    const connected = () => {
+    const connected = (name = channel) => {
       clearTimeout(this.timer);
+      channel = name;
       this.onStatus('接続中', channel);
       this.onConnected(channel);
     };
     const messageIds = new Set();
-    let joined = false;
-    let activityTimeout = 120000;
-    const heartbeat = () => {
-      clearTimeout(this.heartbeat);
-      clearTimeout(this.pongTimer);
-      this.heartbeat = setTimeout(() => {
-        if (!current()) return;
-        ws.send(JSON.stringify({ event: 'pusher:ping', data: {} }));
-        this.pongTimer = setTimeout(() => fail('接続応答なし — 再接続してください'), 15000);
-      }, activityTimeout);
+    const receive = message => {
+      if (message.id) {
+        if (messageIds.has(message.id)) return;
+        messageIds.add(message.id);
+        if (messageIds.size > 300) messageIds.delete(messageIds.values().next().value);
+      }
+      this.onMessage(message);
     };
+    ws.onerror = () => fail(this.platform === 'kick' ? 'Streamer.botのWebSocket Serverを起動し、ポートを確認してください。' : '接続エラー — 通信環境を確認してください');
+    ws.onclose = () => fail('切断されました — 再接続してください');
+    if (this.platform === 'kick') return listenKick(ws, password, { current, connected, receive, fail });
+    let joined = false;
     ws.onopen = () => {
-      if (!current() || this.platform !== 'twitch') return;
+      if (!current()) return;
       ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
       ws.send(`NICK justinfan${Math.floor(Math.random() * 900000) + 100000}`);
       ws.send(`JOIN #${channel}`);
     };
     ws.onmessage = event => {
       if (!current()) return;
-      if (this.platform === 'twitch') {
-        for (const line of String(event.data).split('\r\n')) {
-          if (line.startsWith('PING ')) { ws.send(line.replace(/^PING/, 'PONG')); continue; }
-          if (!joined && line.includes(' 366 ') && line.includes(` #${channel} `)) {
-            joined = true;
-            connected();
-          }
-          const roomState = line.match(/^@([^ ]+) :[^ ]+ ROOMSTATE #([^ :]+)$/);
-          if (roomState && roomState[2].toLowerCase() === channel) {
-            const roomId = normalizeRoomId(roomState[1].split(';').find(tag => tag.startsWith('room-id='))?.slice(8));
-            if (roomId && roomId !== this.roomId) { this.roomId = roomId; this.onRoomId(roomId); }
-          }
-          const message = parseTwitchMessage(line, channel);
-          if (joined && message && (!message.id || !messageIds.has(message.id))) {
-            if (message.roomId && message.roomId !== this.roomId) { this.roomId = message.roomId; this.onRoomId(message.roomId); }
-            if (!message.roomId) message.roomId = this.roomId;
-            if (message.id) {
-              messageIds.add(message.id);
-              if (messageIds.size > 300) messageIds.delete(messageIds.values().next().value);
-            }
-            this.onMessage(message);
-          }
-          if (line.includes(' NOTICE ') && /Login authentication failed|Improperly formatted auth/.test(line)) {
-            fail('認証エラー'); return;
-          }
-          if (line.includes(' RECONNECT')) { fail('再接続が必要です'); return; }
+      for (const line of String(event.data).split('\r\n')) {
+        if (line.startsWith('PING ')) { ws.send(line.replace(/^PING/, 'PONG')); continue; }
+        if (!joined && line.includes(' 366 ') && line.includes(` #${channel} `)) {
+          joined = true;
+          connected();
         }
-        return;
-      }
-      let packet;
-      try { packet = JSON.parse(event.data); } catch { return; }
-      if (!packet || typeof packet !== 'object') return;
-      heartbeat();
-      if (packet.event === 'pusher:connection_established') {
-        try {
-          const data = typeof packet.data === 'string' ? JSON.parse(packet.data) : packet.data;
-          if (Number.isFinite(data?.activity_timeout) && data.activity_timeout > 0) {
-            activityTimeout = Math.min(data.activity_timeout, 120) * 1000;
-          }
-        } catch { /* Use the default activity timeout. */ }
-        heartbeat();
-        ws.send(JSON.stringify({ event: 'pusher:subscribe', data: { auth: '', channel: room } }));
-      } else if (packet.event === 'pusher:ping') {
-        ws.send(JSON.stringify({ event: 'pusher:pong', data: {} }));
-      } else if (packet.event === 'pusher:error' || packet.event === 'pusher:subscription_error') {
-        fail('Kickのチャット購読に失敗しました');
-      } else if (packet.event === 'pusher_internal:subscription_succeeded' && packet.channel === room && !joined) {
-        joined = true;
-        connected();
-      } else if (joined) {
-        const message = kick.parseKickMessage(packet, room);
-        if (!message || (message.id && messageIds.has(message.id))) return;
-        if (message.id) {
-          messageIds.add(message.id);
-          if (messageIds.size > 300) messageIds.delete(messageIds.values().next().value);
+        const roomState = line.match(/^@([^ ]+) :[^ ]+ ROOMSTATE #([^ :]+)$/);
+        if (roomState && roomState[2].toLowerCase() === channel) {
+          const roomId = normalizeRoomId(roomState[1].split(';').find(tag => tag.startsWith('room-id='))?.slice(8));
+          if (roomId && roomId !== this.roomId) { this.roomId = roomId; this.onRoomId(roomId); }
         }
-        this.onMessage(message);
+        const message = parseTwitchMessage(line, channel);
+        if (joined && message && (!message.id || !messageIds.has(message.id))) {
+          if (message.roomId && message.roomId !== this.roomId) { this.roomId = message.roomId; this.onRoomId(message.roomId); }
+          if (!message.roomId) message.roomId = this.roomId;
+          receive(message);
+        }
+        if (line.includes(' NOTICE ') && /Login authentication failed|Improperly formatted auth/.test(line)) {
+          fail('認証エラー'); return;
+        }
+        if (line.includes(' RECONNECT')) { fail('再接続が必要です'); return; }
       }
     };
-    ws.onerror = () => fail('接続エラー — 通信環境を確認してください');
-    ws.onclose = () => fail('切断されました — 再接続してください');
   }
 }

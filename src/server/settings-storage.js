@@ -111,7 +111,9 @@ export function createSettingsStorage(directory = DEFAULT_DATA_DIRECTORY) {
     shared.watch = () => { load().then(value => notify(value.revision)).catch(() => {}); };
     watchFile(path, { persistent: false, interval: 200 }, shared.watch);
   }
-  return { handle, load, save, closeEvents, authChanged(state) {
+  return { handle, load, save, closeEvents, youtubeChanged(status) {
+    streams.broadcast(0, 'youtube', status ? { status } : {});
+  }, authChanged(state) {
     streams.broadcast(0, 'auth', state?.status === 'signing-out' ? { status: 'signing-out' } : {});
   } };
 }

@@ -1,4 +1,17 @@
-export const THEME_ACCENTS = Object.freeze({ mint: '#ace5cd', rose: '#efb4c5', violet: '#c8b4f1', paper: '#527250' });
+import { enabledPlatforms } from './app-config.js';
+export const STAGE_THEMES = Object.freeze({
+  mint: { label: 'ミントの夜', accent: '#ace5cd', background: '#122321' },
+  rose: { label: 'ローズの夜', accent: '#efb4c5', background: '#2b1924' },
+  violet: { label: 'すみれの夜', accent: '#c8b4f1', background: '#201d32' },
+  paper: { label: 'お昼の喫茶室', accent: '#527250', background: '#f4f0e5' },
+  ocean: { label: '深海', accent: '#80d8fc', background: '#0c1930' },
+  apricot: { label: '杏ミルク', accent: '#943d17', background: '#fff0de' },
+  wisteria: { label: '藤あかり', accent: '#d2b6ff', background: '#251d3f' },
+  celadon: { label: '青磁', accent: '#106650', background: '#e6f4f1' },
+  coral: { label: '宵の珊瑚', accent: '#ffab93', background: '#281e27' },
+  mono: { label: 'モノクロ', accent: '#f8fafb', background: '#131416' },
+});
+export const THEME_ACCENTS = Object.freeze(Object.fromEntries(Object.entries(STAGE_THEMES).map(([id, theme]) => [id, theme.accent])));
 export const DEFAULT_STUDIO = Object.freeze({
   theme: 'mint', accentMode: 'theme', accent: '#ace5cd', title: 'お茶でも飲みながら、', subtitle: 'みんなと、のんびり雑談。',
   maxVisible: 0, holdSeconds: 0, newestPosition: 'bottom',
@@ -54,7 +67,7 @@ export function normalizeStudio(value = {}, { image = dataImage } = {}) {
   const options = { ...DEFAULT_STUDIO };
   if (!value || typeof value !== 'object') return options;
   if (['stacked', 'anonymous', 'inline', 'compact'].includes(value.commentStyle)) options.commentStyle = value.commentStyle;
-  for (const [key, allowed] of Object.entries({ theme: ['mint', 'rose', 'violet', 'paper'], layout: ['left', 'right'], source: ['space', 'image'], speechStyle: ['panel', 'bubble', 'image'], actorAppearance: ['theme', 'none'] })) {
+  for (const [key, allowed] of Object.entries({ theme: Object.keys(STAGE_THEMES), layout: ['left', 'right'], source: ['space', 'image'], speechStyle: ['panel', 'bubble', 'image'], actorAppearance: ['theme', 'none'] })) {
     if (allowed.includes(value[key])) options[key] = value[key];
   }
   if (typeof value.accent === 'string' && /^#[\da-f]{6}$/i.test(value.accent)) options.accent = value.accent;
@@ -101,7 +114,7 @@ export function readHistoryLimit(settings) {
 }
 
 export function normalizeVoices(saved) {
-  const result = { twitch: '', kick: '' };
+  const result = Object.fromEntries(enabledPlatforms.map(name => [name, '']));
     for (const platform of Object.keys(result)) {
       if (typeof saved?.[platform] === 'string' && saved[platform].length <= 500) result[platform] = saved[platform];
     }

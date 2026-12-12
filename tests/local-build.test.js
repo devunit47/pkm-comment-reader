@@ -28,21 +28,23 @@ test('local asset staging packages the backend and empty user folders without co
   assert.deepEqual(await readdir(join(folder, 'customization', 'styles')), []);
   assert.deepEqual(await readdir(join(folder, 'data')), []);
   assert.ok(LOCAL_FILES.includes('src/server/local-customization.js'));
+  assert.ok(LOCAL_FILES.includes('DISCLAIMER.md'));
+  assert.ok(LOCAL_FILES.includes('src/shared/stage-templates.js'));
+  assert.ok(!BROWSER_ASSETS.includes('src/server/youtube.js'));
   assert.ok(BROWSER_ASSETS.includes('src/browser/customization.js'));
   assert.ok(!BROWSER_ASSETS.includes('src/server/local-customization.js'));
   assert.ok(LOCAL_FILES.every(file => !file.startsWith('customization/')));
   assert.ok(LOCAL_FILES.every(file => !file.startsWith('data/')));
-  const config = await readFile(join(folder, 'src/shared/app-config.js'), 'utf8');
-  assert.match(config, /enabledPlatforms = Object\.freeze\(\['twitch'\]\)/);
-  assert.doesNotMatch(config, /kick/);
+  for (const file of ['index.html', 'src/shared/app-config.js', 'src/browser/kick.js', 'src/server/youtube.js']) {
+    assert.deepEqual(await readFile(join(folder, file)), await readFile(new URL('../' + file, import.meta.url)));
+  }
   const stagedConfig = await import(pathToFileURL(join(folder, 'src/shared/app-config.js')));
   assert.equal(stagedConfig.twitchClientId, twitchClientId);
   for (const file of ['auth-storage.js', 'twitch-auth.js']) {
     assert.ok(LOCAL_FILES.includes(`src/server/${file}`));
     assert.ok(!BROWSER_ASSETS.includes(`src/server/${file}`));
   }
-  const html = await readFile(join(folder, 'index.html'), 'utf8');
-  assert.equal((html.match(/data-service="kick" hidden/g) || []).length, 3);
+  assert.deepEqual(stagedConfig.enabledPlatforms.toSorted(), ['kick', 'twitch', 'youtube']);
   for (const file of ['style.css', 'src/shared/theme.js', 'src/shared/studio.js', 'speech-background.svg']) assert.deepEqual(await readFile(new URL('../' + file, import.meta.url)), await readFile(join(folder, file)), file);
 });
 

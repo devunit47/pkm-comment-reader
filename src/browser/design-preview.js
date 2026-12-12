@@ -1,5 +1,6 @@
 import { normalizeCommentContent, parseTwitchEmotes } from '../shared/comment-model.js';
-import { normalizeStudio, applyCommentPreset, matchCommentPreset, COMMENT_PRESETS } from '../shared/studio.js';
+import { TEMPLATES, applyTemplate, templateCells } from '../shared/stage-templates.js';
+import { STAGE_THEMES, normalizeStudio, applyCommentPreset, matchCommentPreset, COMMENT_PRESETS } from '../shared/studio.js';
 import { compileTheme, DEFAULT_THEME_CSS, MAX_THEME_CSS_BYTES } from '../shared/theme.js';
 import { OUTPUT_SIZES } from '../shared/output-protocol.js';
 import { renderStageAppearance, renderOverlays, renderStageComments, renderPinnedComment, selectOutputComments, markClippedComments, applyTalkLayout } from './stage-appearance.js';
@@ -64,6 +65,17 @@ const STYLE = `:host{display:block;color:var(--ui-text);font:14px system-ui;marg
 button,input,select,textarea{font:inherit;background:var(--ui-bg);color:var(--ui-text);border:2px solid var(--ui-line);border-radius:6px;padding:8px;max-width:100%}button{cursor:pointer}button:disabled,input:disabled,select:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
 label{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:5px;margin:10px 0}select{width:100%;min-width:0}textarea{width:100%;resize:vertical}input[type=file]{width:100%;min-width:0}input[type=color]{width:100%;height:40px;padding:3px}.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.primary{background:var(--ui-accent);color:var(--ui-on-accent);font-weight:700}.danger{border-color:var(--ui-danger);color:var(--ui-text)}.warning{border-color:var(--ui-warn);color:var(--ui-text)}
 dialog{background:var(--ui-surface);color:var(--ui-text);padding:0;border:0}#design-dialog{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;overflow:hidden}#design-dialog[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr)}dialog::backdrop{background:var(--ui-backdrop)}dialog:not([open]){display:none}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));gap:6px;margin:10px 0}
+.choices button{display:grid;align-content:center;justify-items:center;gap:4px;min-width:0;min-height:44px;padding:7px 4px;line-height:1.4;overflow-wrap:anywhere}
+.choices button:hover,.choices button[aria-pressed=true]{border-color:var(--ui-accent-text)}
+.choices button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--ui-accent-text)}
+.choices small{font-size:12px;color:var(--ui-muted)}
+.template-map{display:block;position:relative;max-width:100%;height:40px;border-radius:3px;background:var(--ui-bg);box-shadow:inset 0 0 0 1px var(--ui-line);overflow:hidden}
+.template-map i{position:absolute;border-radius:2px;background:var(--ui-line)}
+.template-map .chat{background:var(--ui-accent)}
+.template-map .pinned{background:var(--ui-ok)}
+.template-map .speech{background:var(--ui-muted)}
+.choices .sample-color{font-size:15px;letter-spacing:.06em;display:block;width:100%;border-radius:4px;padding:4px}
 .bar{display:flex;gap:8px 16px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--ui-line)}.bar h2{margin:0}.title{display:flex;gap:4px 12px;align-items:baseline;flex-wrap:wrap;min-width:0}#draft-state{color:var(--ui-warn-text);font-weight:700}
 #design-status{margin:0;padding:6px 16px;min-height:24px}.editor{display:grid;grid-template-columns:200px minmax(0,1fr) 320px;min-height:0}.side,.center{min-width:0;min-height:0;overflow:auto;padding:12px 14px}.left{border-right:1px solid var(--ui-line)}.right{border-left:1px solid var(--ui-line)}
 .center{display:flex;flex-direction:column;gap:6px}.center label{margin:0}.view{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:end}.view>label{flex:0 1 auto;min-width:0;max-width:100%}.stage-box{flex:1;min-height:160px;overflow:hidden;display:flex;justify-content:center;align-items:flex-start}.viewport{position:relative;overflow:hidden;background:var(--ui-bg);border:2px solid var(--ui-line);border-radius:8px;flex:none}
@@ -85,7 +97,11 @@ const MARKUP = `<section class="entry"><h2>今のデザイン</h2><p id="current
 <aside class="side left" aria-label="道具と対象"><h3>道具</h3><div class="actions"><button id="add-text" type="button">文字を追加</button></div><label>画像を追加<input id="overlay-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>${localPicker('overlay')}<p><small>追加は各比率20個まで。画像はPNG・JPEG・WebP・GIF、1枚20MB・1600万画素まで。</small></p><details id="target-details" open><summary>対象一覧</summary><label>編集する対象<select id="target-select" size="12"></select></label></details></aside>
 <div class="center"><div class="view"><label>編集する比率<select id="preview-ratio">${options([["16:9", "16:9"], ["9:16", "9:16"], ["4:3", "4:3"]])}</select></label><label>確認サイズ<select id="preview-width">${PREVIEW_SIZES.map(value => `<option value="${value}">${value.replace('x', ' × ')}（${nearestRatio(...size(value))}）</option>`).join('')}</select></label><label class="check" id="preview-guides-option"><input id="preview-guides" type="checkbox" checked>アプリで隠れやすい範囲を表示</label></div><p id="preview-ratio-help"><small>比率ごとに、配置・追加の文字と画像・立ち絵画像の配置を別々に保存します。</small></p><div class="stage-box" id="stage-box"><div class="viewport" id="preview-viewport"><iframe id="design-preview-frame" title="雑談画面のデザインプレビュー" sandbox="allow-same-origin"></iframe><div id="canvas-layer" class="edit-only"></div><div id="snap-lines" hidden aria-hidden="true"><i></i><i></i></div></div></div><p class="edit-only"><small>サンプル表示です。チャット接続・音声再生は行いません。外部フォントを読み込まないため、文字の折り返しは適用後も確認してください。選択枠の内側で移動、辺・角のハンドルでサイズ変更できます。画像の角をShiftとドラッグすると縦横比を保ちます。狭い画面では右欄の数値を使ってください。矢印キーで移動、Shift＋矢印でサイズ変更。画面収録・ウィンドウキャプチャ中は、この編集画面も映るためOBSの別シーンなどで編集してください。</small></p></div>
 <aside class="side right" aria-labelledby="target-heading"><h3 id="target-heading">画面全体</h3><div id="canvas-order" class="actions" hidden><button id="canvas-backward" type="button">後ろへ</button><button id="canvas-forward" type="button">前へ</button></div><section id="panel-placement" hidden><span class="scope">この比率の配置</span><div class="numbers">${[["x", "横位置（%）"], ["y", "縦位置（%）"], ["w", "幅（%）"], ["h", "高さ（%）"], ["z", "重なり順 0〜99"]].map(([key, label]) => `<label>${label}<input id="panel-${key}" type="number" min="${["w", "h"].includes(key) ? 5 : 0}" max="${key === "z" ? 99 : 100}" step="any"></label>`).join("")}</div><label class="check"><input id="panel-hidden" type="checkbox">このパネルを非表示</label></section>
-<div data-target="screen"><section><h3>この比率の配置</h3><label>コピー元の比率<select id="copy-ratio-source"></select></label><button id="copy-ratio" type="button">別の比率からコピー</button><button id="reset-ratio" class="warning" type="button">この比率の配置を標準に戻す</button><p><small>標準に戻すのはこの比率の6パネルと立ち絵画像の配置です。追加の文字・画像と、全比率共通の見た目は残します。</small></p></section><span class="scope">全比率共通の見た目</span><label>テーマ<select id="draft-theme">${options([['mint', 'ミントの夜'], ['rose', 'ローズの夜'], ['violet', 'すみれの夜'], ['paper', 'お昼の喫茶室']])}</select></label><label>配色モード<select id="draft-accentMode">${options([['theme', 'テーマに合わせる'], ['custom', '自分で設定']])}</select></label><label>アクセントカラー<input id="draft-accent" type="color"></label><label class="check"><input id="draft-decoration" type="checkbox">星やハートの装飾を表示</label>
+<div data-target="screen">
+<section><h3>用途別テンプレート</h3><p><small>配置は編集中の比率だけ、コメントの見た目・文字サイズ・件数と読み上げの枠・装飾は全比率に反映します。画像と追加要素は残ります。下帯は固定すると表示されます。</small></p>
+<div class="choices" id="stage-templates">${Object.entries(TEMPLATES).map(([id, item]) => `<button type="button" data-template="${id}"><span class="template-map" aria-hidden="true"></span><strong>${item.label}</strong><small>${item.description}</small></button>`).join('')}</div></section>
+<section><h3>テーマ見本</h3><div class="choices" id="stage-swatches">${Object.entries(STAGE_THEMES).map(([id, item]) => `<button type="button" data-swatch="${id}" aria-pressed="false"><b class="sample-color" aria-hidden="true" style="color:${item.accent};background:${item.background}">Aa あ</b><small>${item.label}</small></button>`).join('')}</div></section>
+<section><h3>この比率の配置</h3><label>コピー元の比率<select id="copy-ratio-source"></select></label><button id="copy-ratio" type="button">別の比率からコピー</button><button id="reset-ratio" class="warning" type="button">この比率の配置を標準に戻す</button><p><small>標準に戻すのはこの比率の6パネルと立ち絵画像の配置です。追加の文字・画像と、全比率共通の見た目は残します。</small></p></section><span class="scope">全比率共通の見た目</span><label>テーマ<select id="draft-theme">${options(Object.entries(STAGE_THEMES).map(([id, item]) => [id, item.label]))}</select></label><label>配色モード<select id="draft-accentMode">${options([['theme', 'テーマに合わせる'], ['custom', '自分で設定']])}</select></label><label>アクセントカラー<input id="draft-accent" type="color"></label><label class="check"><input id="draft-decoration" type="checkbox">星やハートの装飾を表示</label>
 <label>出力の大きさ<select id="draft-outputSize">${options(Object.keys(OUTPUT_SIZES).map(value => [value, OUTPUT_LABELS[value]]))}</select></label><p><small>配信出力と雑談画面はこの大きさの比率で表示します。確認サイズを変えても出力の大きさは変わりません。</small></p>
 <details><summary>詳細：テーマCSS</summary><label>CSS<textarea id="draft-css" rows="8" spellcheck="false" placeholder="${DEFAULT_THEME_CSS.replace(/"/g, '&quot;')}"></textarea></label><p><small>.pokome-workspace 以下のCSSだけを使えます。画像URL・外部フォントは使えません。CSSエラー中は最後の有効なプレビューを表示し、適用できません。CSSで位置や大きさを指定すると、設定と重なる場合があります。動かせないときはCSSを解除または編集してください。</small></p><label>CSSファイルを読み込む<input id="draft-css-file" type="file" accept=".css,text/css"></label>${localPicker('css')}<div class="actions"><button id="draft-css-clear" class="warning" type="button">CSSを解除</button><button id="draft-css-export" type="button">編集中のCSSを書き出す</button></div><p><small>書き出すのはCSSだけです。配置・画像・そのほかの設定は含みません。</small></p></details>
 <button id="draft-reset" class="warning" type="button">デザイン全体を標準に戻す</button><p><small>出力の大きさ・テーマCSS・すべての比率の配置と追加の文字・画像を含めて、標準のデザインを下書きに読み込みます。「適用」までは保存しません。</small></p></div>
@@ -173,6 +189,7 @@ export function initializeDesignPreview({ designStore, live, getLiveRatio = () =
     $('restart-design').disabled = saving;
     $('cancel-design').disabled = saving;
     $('draft-reset').disabled = !ready || !editable();
+    for (const button of shadow.querySelectorAll('.choices button')) button.disabled = !ready || !editable();
     const full = !session || ratioOverlays().items.length >= MAX_OVERLAYS;
     $('add-text').disabled = !editable() || full;
     $('overlay-image').disabled = !editable() || full;
@@ -229,6 +246,7 @@ export function initializeDesignPreview({ designStore, live, getLiveRatio = () =
       $(`draft-${key}`).disabled = !studio[key] || studio[key] === 'service';
       if (studio[key] && studio[key] !== 'service' && $(`draft-${key}`) !== typing) $(`draft-${key}`).value = studio[key];
     }
+    for (const button of $('stage-swatches').children) button.setAttribute('aria-pressed', String(button.dataset.swatch === studio.theme));
     $('draft-commentPreset').value = matchCommentPreset(studio);
     $('draft-outputSize').value = design().outputSize;
     if ($('draft-css').value !== design().theme) $('draft-css').value = design().theme;
@@ -574,6 +592,16 @@ export function initializeDesignPreview({ designStore, live, getLiveRatio = () =
   $('open-design-preview').onclick = () => openPreview();
   function setPreviewSize(target, resolution) {
     $('preview-ratio').value = target;
+    for (const button of $('stage-templates').children) {
+      const map = button.querySelector('.template-map');
+      map.style.aspectRatio = target.replace(':', ' / ');
+      map.replaceChildren(...Object.entries(templateCells(button.dataset.template, target)).map(([key, [x, y, w, h]]) => {
+        const panel = document.createElement('i');
+        panel.className = key;
+        Object.assign(panel.style, { left: x + '%', top: y + '%', width: w + '%', height: h + '%' });
+        return panel;
+      }));
+    }
     // Set with the ratio so the toggle is right before the preview finishes loading.
     $('preview-guides-option').hidden = target !== '9:16';
     $('preview-width').replaceChildren(...PREVIEW_SIZES.filter(value => nearestRatio(...size(value)) === target).map(value => { const option = document.createElement('option'); option.value = value; option.textContent = value.replace('x', ' × '); return option; }));
@@ -693,6 +721,17 @@ export function initializeDesignPreview({ designStore, live, getLiveRatio = () =
     color.addEventListener('input', () => { if (session && mode.value === 'custom') editStudio({ [key]: color.value }, { label: '見た目', merge: `studio:${key}` }, color); });
     color.addEventListener('change', () => session?.seal());
   }
+  for (const button of $('stage-templates').children) button.onclick = () => {
+    if (!editable()) return;
+    const id = button.dataset.template;
+    session.seal();
+    edit(applyTemplate(design(), ratio, id, imageOptions()), { label: TEMPLATES[id].label + 'のテンプレート' });
+  };
+  for (const button of $('stage-swatches').children) button.onclick = () => {
+    if (!editable()) return;
+    session.seal();
+    editStudio({ theme: button.dataset.swatch }, { label: 'テーマ' });
+  };
   $('draft-commentPreset').addEventListener('change', () => {
     if (!session || !$('draft-commentPreset').value) return;
     session.seal();

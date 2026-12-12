@@ -6,7 +6,7 @@ test('settings retain existing defaults and isolate operating fields from appear
   const settings = normalizeSettings({ studio: { title: 'private' }, output: { size: '1080x1920' } });
   assert.deepEqual(Object.keys(settings), SETTINGS_FIELDS);
   assert.equal(settings.historyLimit, 300);
-  assert.deepEqual(settings.autoSpeech, { twitch: true, kick: true });
+  assert.deepEqual(settings.autoSpeech, { twitch: true, kick: true, youtube: true });
   assert.deepEqual(settings.output, { background: 'theme', key: '00ff00' });
   assert.equal(settings.setupComplete, false);
   assert.deepEqual(normalizeSettings(null), settings);
@@ -22,9 +22,9 @@ test('settings normalize untrusted values and preserve valid service-specific ru
     output: { background: 'key', key: 'ff00ff', size: '1080x1920' },
   });
   const settings = normalizeSettings(input);
-  assert.deepEqual(settings.connections, { twitch: 'example', kick: '' });
-  assert.deepEqual(settings.voices, { twitch: 'voice-uri', kick: '' });
-  assert.deepEqual(settings.autoSpeech, { twitch: false, kick: true });
+  assert.deepEqual(settings.connections, { twitch: 'example', kick: '', youtube: '' });
+  assert.deepEqual(settings.voices, { twitch: 'voice-uri', kick: '', youtube: '' });
+  assert.deepEqual(settings.autoSpeech, { twitch: false, kick: true, youtube: true });
   assert.equal(settings.speechEngines.twitch.voicevox, '7');
   assert.equal(settings.speechEngines.twitch.coeiroink, '');
   assert.equal(settings.speechOptions.twitch.maxLength, 200);
@@ -47,7 +47,7 @@ test('settings normalize untrusted values and preserve valid service-specific ru
 test('malformed collections do not expose inherited preferences', () => {
   const result = normalizeSettings({ users: { twitch: Object.create({ inherited: { hidden: true } }) },
     autoSpeech: [], speechOptions: null, historyLimit: '10', setupComplete: 'true' });
-  assert.deepEqual(result.users, { twitch: {}, kick: {} });
+  assert.deepEqual(result.users, { twitch: {}, kick: {}, youtube: {} });
   assert.equal(result.historyLimit, 300);
   assert.equal(result.setupComplete, false);
 });
@@ -55,4 +55,16 @@ test('malformed collections do not expose inherited preferences', () => {
 test('released user rules keep the user available after reopening the app', () => {
   const settings = normalizeSettings({ users: { twitch: { viewer: { hidden: false, muted: false } } } });
   assert.deepEqual(settings.users.twitch.viewer, { hidden: false, muted: false });
+});
+
+test('reader preferences are bounded, independent of the stream design and exclude consent and credentials', () => {
+  const youtube = { size: 32, color: '#ef6666', time: false, gap: 4 };
+  const settings = normalizeSettings({
+    reader: { youtube, kick: { size: 5000, gap: 9000, time: 'false', color: 'url(https://invalid/)' } },
+    merged: true, password: 'never-save', readerConfirmation: true, tokens: {},
+  });
+  assert.deepEqual(settings.reader.youtube, youtube);
+  assert.deepEqual(settings.reader.kick, { size: 18, color: '', time: true, gap: 12 });
+  assert.deepEqual(settings.reader.twitch, settings.reader.kick);
+  assert.doesNotMatch(JSON.stringify(settingsDocument(settings)), /never-save|Confirmation|merged|tokens/);
 });
